@@ -1,6 +1,7 @@
 // Mr Mahama's shop · screens. All data goes through store.js.
-import * as S from "./store.js";
-import { REASONS, FIX_REASONS } from "./config.js";
+// Version in every import: bump it on each update so phones fetch the new files (GitHub caches for 10 min).
+import * as S from "./store.js?v=2026-11-29a";
+import { REASONS, FIX_REASONS } from "./config.js?v=2026-11-29a";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
