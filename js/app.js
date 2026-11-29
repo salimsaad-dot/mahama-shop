@@ -1,6 +1,6 @@
 // Mr Mahama's shop · screens. All data goes through store.js.
 import * as S from "./store.js";
-import { REASONS } from "./config.js";
+import { REASONS, FIX_REASONS } from "./config.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -391,7 +391,8 @@ async function renderReport() {
   const live = sales.filter((s) => !s.voided).sort((a, b) => b.at - a.at);
   const cost = isOwner() ? S.costFinder(products, costs, ins) : null;
   let revenue = 0, profit = 0, units = 0; const top = {};
-  live.forEach((s) => s.items.forEach((i) => {
+  const corrected = live.filter((s) => s.fix).length;
+  live.forEach((s) => S.effItems(s).forEach((i) => {
     revenue += i.total; units += i.pieces;
     const c = cost ? cost(i.productId, s.at) * i.pieces : 0; profit += i.total - c;
     const t = (top[i.productId] ||= { name: i.name, pieces: 0, revenue: 0, profit: 0 }); t.pieces += i.pieces; t.revenue += i.total; t.profit += i.total - c;
@@ -399,6 +400,7 @@ async function renderReport() {
   const k = (v, l, cls = "") => `<div class="kpi ${cls}"><b>${v}</b><span>${l}</span></div>`;
   $("kpis").innerHTML = isOwner()
     ? k(S.money(revenue), `Sales ${label}`) + k(S.money(Math.round(profit)), `Profit ${label}`, profit < 0 ? "neg" : "pos") + k(live.length, "Number of sales") + k(units, "Items sold")
+      + (corrected ? k(corrected, `Sale${corrected === 1 ? "" : "s"} corrected`, "warn") : "")
     : k(S.money(revenue), `Your sales ${label}`) + k(live.length, "Number of sales");
   const topRows = Object.values(top).sort((a, b) => b.revenue - a.revenue).slice(0, 8);
   $("topList").innerHTML = topRows.length ? topRows.map((t) => `<li><span>${esc(t.name)}</span><span class="muted">${t.pieces} sold</span><b>${S.money(t.revenue)}</b>${isOwner() ? `<small class="profit">+${S.money(Math.round(t.profit))}</small>` : ""}</li>`).join("") : `<li class="empty">No sales ${label}.</li>`;
@@ -408,19 +410,72 @@ async function renderReport() {
   }
   $("salesListTitle").textContent = `${isOwner() ? "Sales" : "Your sales"} ${label} (${live.length})`;
   const multiDay = period === "week" || period === "month";
-  $("salesList").innerHTML = sales.length ? sales.sort((a, b) => b.at - a.at).map((s) => `<li class="sale ${s.voided ? "voided" : ""}">
-      <div class="sale-top"><b>${S.money(s.total)}</b><span class="muted">${multiDay ? dayStr(s.at) + " " : ""}${timeStr(s.at)}${isOwner() ? ` · ${esc(s.byName)}` : ""}</span>
-        ${s.voided ? `<span class="tag out">Cancelled</span>` : isOwner() ? `<button type="button" class="link" data-void="${s.id}">Cancel sale</button>` : ""}</div>
-      <div class="sale-items">${s.items.map((i) => `${i.qty} × ${esc(i.name)}${i.mode === "pack" ? " (whole pack)" : ""}`).join(" · ")}</div>
+  const lineText = (items) => items.length ? items.map((i) => `${i.qty} × ${esc(i.name)}${i.mode === "pack" ? " (whole pack)" : ""}`).join(" · ") : "Nothing (all taken back)";
+  $("salesList").innerHTML = sales.length ? sales.sort((a, b) => b.at - a.at).map((s) => `<li class="sale ${s.voided ? "voided" : ""} ${s.fix ? "fixed" : ""}" data-sale="${s.id}">
+      <div class="sale-top">${s.fix ? `<s class="was">${S.money(s.total)}</s> <b>${S.money(s.fix.total)}</b>` : `<b>${S.money(s.total)}</b>`}<span class="muted">${multiDay ? dayStr(s.at) + " " : ""}${timeStr(s.at)}${isOwner() ? ` · ${esc(s.byName)}` : ""}</span>
+        <span class="sale-acts">${s.voided ? `<span class="tag out">Cancelled</span>` : `${S.canFix(s, user) ? `<button type="button" class="link link-fix" data-fix="${s.id}">Correct</button>` : ""}${isOwner() ? `<button type="button" class="link" data-void="${s.id}">Cancel sale</button>` : ""}`}</span></div>
+      ${s.fix ? `<div class="sale-items"><s>${lineText(s.items)}</s></div><div class="sale-items now">${lineText(s.fix.items)}</div>
+        <div class="fix-note">Corrected by ${esc(s.fix.byName)} · ${timeStr(s.fix.at)} · ${esc(FIX_REASONS.find((r) => r.id === s.fix.reason)?.label || s.fix.reason)}${s.fix.note ? ` · "${esc(s.fix.note)}"` : ""}</div>`
+        : `<div class="sale-items">${lineText(s.items)}</div>`}
     </li>`).join("") : `<li class="empty">No sales ${label}.</li>`;
   $("salesList").onclick = async (e) => {
+    const f = e.target.closest("[data-fix]");
+    if (f) return fixSheet(sales.find((x) => x.id === f.dataset.fix));
     const b = e.target.closest("[data-void]"); if (!b) return;
     const s = sales.find((x) => x.id === b.dataset.void);
-    if (!confirm(`Cancel this ${S.money(s.total)} sale? The items go back into stock.`)) return;
+    if (!confirm(`Cancel this ${S.money(S.effTotal(s))} sale? The items go back into stock.`)) return;
     b.disabled = true;
     try { await S.voidSale(s, user); toast("Sale cancelled · items back in stock", "good"); renderReport(); }
     catch { toast("Couldn't cancel. Check your internet.", "bad"); b.disabled = false; }
   };
+}
+
+/* ---------- correct a sale (the original stays; the correction is shown next to it) ---------- */
+function fixSheet(sale) {
+  const lines = sale.items.map((i) => ({ productId: i.productId, mode: i.mode, qty: i.qty, name: i.name, price: i.price, orig: i.qty }));
+  const others = () => active().filter((p) => !lines.some((l) => l.productId === p.id && l.mode === "piece"));
+  openSheet(`Correct sale · ${S.money(sale.total)} at ${timeStr(sale.at)}`, `
+    <p class="muted">Change it to what the customer really bought. The first sale stays on record and Mr Mahama sees both.</p>
+    <ul class="cart-list" id="fixLines"></ul>
+    <details class="fix-add"><summary>+ Add a different item</summary>
+      <div class="row2"><label class="field"><span>Item</span><select id="fixAddSel"></select></label>
+      <label class="field"><span>How many</span><input id="fixAddQty" type="number" inputmode="numeric" min="1" value="1" /></label></div>
+      <button type="button" class="btn btn-ghost btn-sm" id="fixAddBtn">Add to the correction</button>
+    </details>
+    <div class="cart-total"><span>New total</span><b id="fixTotal"></b></div>
+    <label class="field"><span>What went wrong?</span><select id="fixReason"><option value="">Choose…</option>${FIX_REASONS.map((r) => `<option value="${r.id}">${esc(r.label)}</option>`).join("")}</select></label>
+    <label class="field"><span>Note <em id="fixNoteHint">optional</em></span><input id="fixNote" maxlength="200" placeholder="e.g. typed 3 instead of 2" /></label>
+    <p class="err" id="fixErr" role="alert"></p>
+    <button type="button" class="btn btn-primary btn-wide" id="fixSave">Save correction</button>
+    ${isOwner() ? "" : `<p class="muted small" style="margin-top:10px">You can correct a sale once, on the same day. After that, ask Mr Mahama.</p>`}`, (root) => {
+    const price = (l) => { if (l.price) return l.price; const p = byId(l.productId); return l.mode === "pack" ? p.pricePack : p.pricePiece; };
+    const newTotal = () => lines.reduce((a, l) => a + price(l) * l.qty, 0);
+    const draw = () => {
+      root.querySelector("#fixLines").innerHTML = lines.map((l, i) => `<li class="cart-line">
+        <div><b>${esc(l.name)}</b><small>${l.mode === "pack" ? "whole pack" : "single"} · ${S.money(price(l))}${l.orig != null && l.qty !== l.orig ? ` · was ${l.orig}` : l.orig == null ? " · added" : ""}</small></div>
+        <div class="mini-step"><button type="button" data-fq="${i}" data-d="-1" aria-label="One less">−</button><span>${l.qty}</span><button type="button" data-fq="${i}" data-d="1" aria-label="One more">+</button></div>
+        <b class="cart-amt">${S.money(price(l) * l.qty)}</b></li>`).join("");
+      root.querySelector("#fixTotal").innerHTML = `${newTotal() !== sale.total ? `<s class="was">${S.money(sale.total)}</s> ` : ""}${S.money(newTotal())}`;
+      root.querySelector("#fixAddSel").innerHTML = others().map((p) => `<option value="${p.id}">${esc(p.name)} · ${S.money(p.pricePiece)}</option>`).join("");
+    };
+    root.addEventListener("click", (e) => {
+      const q = e.target.closest("[data-fq]"); if (!q) return;
+      const l = lines[+q.dataset.fq]; l.qty = Math.max(0, l.qty + +q.dataset.d); draw();
+    });
+    root.querySelector("#fixAddBtn").addEventListener("click", () => {
+      const p = byId(root.querySelector("#fixAddSel").value), n = Math.max(1, Math.round(+root.querySelector("#fixAddQty").value || 1)); if (!p) return;
+      lines.push({ productId: p.id, mode: "piece", qty: n, name: p.name, price: 0, orig: null }); root.querySelector(".fix-add").open = false; draw();
+    });
+    root.querySelector("#fixReason").addEventListener("change", (e) => (root.querySelector("#fixNoteHint").textContent = e.target.value === "other" ? "required" : "optional"));
+    root.querySelector("#fixSave").addEventListener("click", async (e) => {
+      e.target.disabled = true;
+      try {
+        await S.correctSale(sale, lines.map((l) => ({ productId: l.productId, mode: l.mode, qty: l.qty })), root.querySelector("#fixReason").value, root.querySelector("#fixNote").value, user, products);
+        closeSheet(); toast("Correction saved · stock updated", "good"); renderReport();
+      } catch (err) { root.querySelector("#fixErr").textContent = err.message; e.target.disabled = false; }
+    });
+    draw();
+  });
 }
 
 /* ---------- HISTORY (owner) ---------- */
@@ -434,7 +489,8 @@ async function renderHistory() {
   try { [sales, ins, adj] = await Promise.all([S.getSales(from, to), S.getStockIns(from, to), S.getAdjustments(from, to)]); }
   catch { $("feed").innerHTML = `<li class="err">Couldn't load. Check your internet.</li>`; return; }
   const rows = [
-    ...(histKind === "all" || histKind === "sale" ? sales.map((s) => ({ at: s.at, kind: "sale", html: `<b>Sale ${S.money(s.total)}</b>${s.voided ? ` <span class="tag out">Cancelled</span>` : ""}<small>${esc(s.byName)} · ${s.items.map((i) => `${i.qty} × ${esc(i.name)}`).join(", ")}</small>` })) : []),
+    ...(histKind === "all" || histKind === "sale" ? sales.map((s) => ({ at: s.at, kind: "sale", html: `<b>Sale ${S.money(s.total)}</b>${s.voided ? ` <span class="tag out">Cancelled</span>` : ""}${s.fix ? ` <span class="tag low">Corrected</span>` : ""}<small>${esc(s.byName)} · ${s.items.map((i) => `${i.qty} × ${esc(i.name)}`).join(", ")}</small>` })) : []),
+    ...(histKind === "all" || histKind === "sale" || histKind === "adj" ? sales.filter((s) => s.fix).map((s) => ({ at: s.fix.at, kind: "fix", html: `<b>Sale corrected · ${S.money(s.total)} → ${S.money(s.fix.total)}</b><small>${esc(s.fix.byName)} · ${esc(FIX_REASONS.find((r) => r.id === s.fix.reason)?.label || s.fix.reason)}${s.fix.note ? ` · "${esc(s.fix.note)}"` : ""} · now: ${s.fix.items.map((i) => `${i.qty} × ${esc(i.name)}`).join(", ") || "nothing"}</small>` })) : []),
     ...(histKind === "all" || histKind === "in" ? ins.map((s) => { const p = byId(s.productId); return { at: s.at, kind: "in", html: `<b>Delivery · ${esc(s.name)}</b><small>+${p ? S.stockText(p, s.pieces) : s.pieces} · paid ${S.money(s.packCost)} per ${esc(p?.packName || "pack")}</small>` }; }) : []),
     ...(histKind === "all" || histKind === "adj" ? adj.map((a) => ({ at: a.at, kind: "adj", html: `<b>Correction · ${esc(a.name)}</b><small>${a.pieces > 0 ? "+" : ""}${a.pieces} · ${esc(REASONS.find((r) => r.id === a.reason)?.label || a.reason)}${a.note ? ` · ${esc(a.note)}` : ""}</small>` })) : []),
   ].sort((a, b) => b.at - a.at);

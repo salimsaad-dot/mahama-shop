@@ -26,6 +26,14 @@ export const REASONS = [
   { id: "other", label: "Other" },
 ];
 
+// Reasons for correcting a sale (keep in sync with backend/firestore.rules → validFix)
+export const FIX_REASONS = [
+  { id: "wrong-qty", label: "Wrong number" },
+  { id: "wrong-item", label: "Wrong item" },
+  { id: "returned", label: "Customer returned it" },
+  { id: "other", label: "Other" },
+];
+
 // ---- Testing only: http://localhost…/?emulator=1 talks to the local Firebase emulator ----
 const params = new URLSearchParams(location.search);
 export const USE_EMULATOR = params.has("emulator") && ["localhost", "127.0.0.1"].includes(location.hostname);

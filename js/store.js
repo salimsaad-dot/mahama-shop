@@ -27,6 +27,12 @@ export function stockText(p, pieces = p.stock) {
   if (!packs) return plural(rest, p.unit);
   return rest ? `${plural(packs, p.packName)} + ${plural(rest, p.unit)}` : plural(packs, p.packName);
 }
+/** What a sale counts as now: its correction if it has one, else the original */
+export const effItems = (s) => (s.fix ? s.fix.items : s.items);
+export const effTotal = (s) => (s.fix ? s.fix.total : s.total);
+const sameDay = (a, b) => new Date(a).toDateString() === new Date(b).toDateString();
+/** May this user correct this sale? Seller: own sale, today, once. Owner: any sale, once. */
+export const canFix = (s, user) => !s.voided && !s.fix && (user.role === "owner" || (s.by === user.uid && sameDay(s.at, Date.now())));
 export const isLow = (p) => p.stock > 0 && p.stock <= p.lowAt;
 export const isOut = (p) => p.stock <= 0;
 
@@ -196,12 +202,55 @@ export async function getSales(from, to, onlyUid) {
   const c = [fs.where("at", ">=", fs.Timestamp.fromMillis(from)), fs.where("at", "<", fs.Timestamp.fromMillis(to))];
   if (onlyUid) c.unshift(fs.where("by", "==", onlyUid));
   const snap = await fs.getDocs(fs.query(fs.collection(fdb, "sales"), ...c));
-  return snap.docs.map((d) => ({ id: d.id, ...d.data(), at: ms(d.data().at) }));
+  return snap.docs.map((d) => { const x = d.data(); return { id: d.id, ...x, at: ms(x.at), ...(x.fix ? { fix: { ...x.fix, at: ms(x.fix.at) } } : {}) }; });
+}
+
+/**
+ * Correct a sale without changing it: the original stays, a `fix` is added (new lines, total, reason, who, when).
+ * lines: [{ productId, mode, qty }] — the sale as it SHOULD have been. Stock moves by the difference.
+ */
+export async function correctSale(sale, lines, reason, note, user, products) {
+  if (!canFix(sale, user)) throw new Error(user.role === "owner" ? "This sale can't be corrected again." : "You can only correct your own sales from today, once. Ask Mr Mahama.");
+  const orig = {}, now = {};
+  sale.items.forEach((i) => (orig[i.productId] = (orig[i.productId] || 0) + i.pieces));
+  const items = lines.filter((l) => l.qty > 0).map((l) => {
+    const p = products.find((x) => x.id === l.productId);
+    const old = sale.items.find((i) => i.productId === l.productId && i.mode === l.mode);
+    const price = old ? old.price : l.mode === "pack" ? p?.pricePack : p?.pricePiece;   // keep the price charged at the time
+    if (!price) throw new Error("That product can't be sold that way.");
+    const pieces = l.mode === "pack" ? l.qty * (p?.packSize || old.pieces / old.qty) : l.qty;
+    now[l.productId] = (now[l.productId] || 0) + pieces;
+    return { productId: l.productId, name: p?.name || old?.name, mode: l.mode, qty: l.qty, pieces, price, total: price * l.qty };
+  });
+  const key = (arr) => JSON.stringify(arr.map((i) => [i.productId, i.mode, i.qty]).sort());
+  if (key(items) === key(sale.items)) throw new Error("Nothing changed yet. Change a number or remove an item.");
+  if (!reason) throw new Error("Choose what went wrong.");
+  if (reason === "other" && !String(note || "").trim()) throw new Error("Write a short note to say what happened.");
+  const delta = {};   // + goes back on the shelf, − comes off
+  new Set([...Object.keys(orig), ...Object.keys(now)]).forEach((id) => { const d = (orig[id] || 0) - (now[id] || 0); if (d) delta[id] = d; });
+  for (const [id, d] of Object.entries(delta)) {
+    const p = products.find((x) => x.id === id);
+    if (d < 0 && (!p || p.stock < -d)) throw new Error(`Only ${p ? stockText(p) : "0"} of ${p ? p.name : "that item"} left.`);
+  }
+  const fix = { items, total: items.reduce((a, x) => a + x.total, 0), reason, note: String(note || "").trim().slice(0, 200), by: user.uid, byName: String(user.name).slice(0, 40) };
+  if (!LIVE) {
+    const d = db(), s = d.sales.find((x) => x.id === sale.id);
+    s.fix = { ...fix, at: Date.now() };
+    Object.entries(delta).forEach(([id, n]) => { const p = d.products.find((x) => x.id === id); if (p) p.stock += n; });
+    save(); return s.fix;
+  }
+  const { fs, db: fdb } = await firebase();
+  const b = fs.writeBatch(fdb);
+  b.update(fs.doc(fdb, "sales", sale.id), { fix: { ...fix, at: fs.serverTimestamp() } });
+  Object.entries(delta).forEach(([id, n]) => b.update(fs.doc(fdb, "products", id),
+    n > 0 ? { stock: fs.increment(n), fixRef: sale.id, updatedAt: fs.serverTimestamp() } : { stock: fs.increment(n), updatedAt: fs.serverTimestamp() }));
+  await b.commit();
+  return { ...fix, at: Date.now() };
 }
 
 export async function voidSale(sale, user) {
   if (sale.voided) return;
-  const back = {}; sale.items.forEach((i) => (back[i.productId] = (back[i.productId] || 0) + i.pieces));
+  const back = {}; effItems(sale).forEach((i) => (back[i.productId] = (back[i.productId] || 0) + i.pieces));
   if (!LIVE) {
     const d = db(), s = d.sales.find((x) => x.id === sale.id);
     s.voided = true; s.voidedAt = Date.now(); s.voidedBy = user.uid;

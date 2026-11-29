@@ -227,3 +227,16 @@ body:not(.is-owner) .report-cols { grid-template-columns: 1fr; }
 }
 @media (max-width: 700px) { .report-cols { grid-template-columns: 1fr; } }
 .tile-name { padding-right: 30px; }
+
+/* sale corrections */
+.sale-acts { margin-left: auto; display: flex; gap: 4px; align-items: center; }
+.sale-top .sale-acts .link, .sale-top .sale-acts .tag { margin-left: 0; }
+.link-fix { color: var(--teal); }
+.sale.fixed { border-left: 3px solid var(--mango); padding-left: 12px; }
+.sale .was, .cart-total .was { color: #9AA19F; font-weight: 400; font-size: .85em; }
+.sale-items.now { color: var(--text); font-weight: 500; }
+.fix-note { font-size: 13px; color: var(--low); margin-top: 3px; }
+.kpi.warn b { color: var(--low); }
+.fix-add { margin: 4px 0 8px; }
+.fix-add summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 600; color: var(--teal); }
+.k-fix .feed-dot { background: var(--low); }
