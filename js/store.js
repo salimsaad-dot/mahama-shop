@@ -5,8 +5,8 @@
 //   products/{id}  costs/{id} (owner only)  sales/{id}  stockIns/{id}  adjustments/{id}  users/{uid}
 // Stock is always counted in single pieces. Money is always in pesewas.
 
-import { FIREBASE_CONFIG, LIVE, USE_EMULATOR, SHOP } from "./config.js?v=2026-11-29a";
-import { sampleData } from "./sample.js?v=2026-11-29a";
+import { FIREBASE_CONFIG, LIVE, USE_EMULATOR, SHOP } from "./config.js?v=2026-11-30a";
+import { sampleData } from "./sample.js?v=2026-11-30a";
 
 export { LIVE, SHOP };
 

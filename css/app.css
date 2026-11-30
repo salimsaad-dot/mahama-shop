@@ -165,6 +165,7 @@ body:not(.is-owner) [data-owner] { display: none !important; }
 .srow.out .bar span { background: var(--bad); }
 .srow-meta { font-size: 13.5px; color: var(--muted); margin-top: 8px; }
 .profit { color: var(--good); font-weight: 500; }
+.nocost { color: var(--low); font-weight: 500; }
 .srow-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* report */

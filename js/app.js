@@ -1,7 +1,7 @@
 // Mr Mahama's shop · screens. All data goes through store.js.
 // Version in every import: bump it on each update so phones fetch the new files (GitHub caches for 10 min).
-import * as S from "./store.js?v=2026-11-29a";
-import { REASONS, FIX_REASONS } from "./config.js?v=2026-11-29a";
+import * as S from "./store.js?v=2026-11-30a";
+import { REASONS, FIX_REASONS } from "./config.js?v=2026-11-30a";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -220,7 +220,7 @@ function renderStock() {
         <div class="srow-top"><b>${esc(p.name)}</b>${st !== "ok" ? `<span class="tag ${st}">${st === "out" ? "Out" : "Low"}</span>` : ""}</div>
         <div class="srow-stock">${p.stock <= 0 ? "None left" : S.stockText(p)}${p.packSize > 1 && p.stock >= p.packSize ? ` <span class="muted">(${p.stock} ${esc(p.unit)}s)</span>` : ""}</div>
         <div class="bar" aria-hidden="true"><span style="width:${pct}%"></span></div>
-        <div class="srow-meta">${S.money(p.pricePiece)} / ${esc(p.unit)}${p.pricePack ? ` · ${S.money(p.pricePack)} / ${esc(p.packName)}` : ""}${isOwner() && perPiece != null ? ` · <span class="profit">profit ${S.money(p.pricePiece - perPiece)} / ${esc(p.unit)}</span>` : ""}</div>
+        <div class="srow-meta">${S.money(p.pricePiece)} / ${esc(p.unit)}${p.pricePack ? ` · ${S.money(p.pricePack)} / ${esc(p.packName)}` : ""}${isOwner() && perPiece != null ? ` · <span class="profit">profit ${S.money(p.pricePiece - perPiece)} / ${esc(p.unit)}</span>` : ""}${isOwner() && perPiece == null ? ` · <span class="nocost">buying price not set</span>` : ""}</div>
       </div>
       ${isOwner() ? `<div class="srow-actions">
         ${p.active === false ? `<button type="button" class="btn btn-ghost btn-sm" data-restore="${p.id}">Bring back</button>` : `
