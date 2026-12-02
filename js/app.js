@@ -1,7 +1,7 @@
 // Mr Mahama's shop · screens. All data goes through store.js.
 // Version in every import: bump it on each update so phones fetch the new files (GitHub caches for 10 min).
-import * as S from "./store.js?v=2026-11-30a";
-import { REASONS, FIX_REASONS } from "./config.js?v=2026-11-30a";
+import * as S from "./store.js?v=2026-12-02a";
+import { REASONS, FIX_REASONS } from "./config.js?v=2026-12-02a";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -92,6 +92,7 @@ function renderSell() {
   const q = $("sellSearch").value.trim().toLowerCase();
   const list = active().filter((p) => !q || p.name.toLowerCase().includes(q));
   $("sellEmpty").hidden = list.length > 0;
+  $("sellEmpty").textContent = q ? "No product matches that search." : (isOwner() ? "No products yet. Add them in Stock → + Add product." : "No products yet. Ask the owner to add them.");
   $("sellGrid").innerHTML = list.map((p) => {
     const left = p.stock - cartPieces(p.id), inCart = cartPieces(p.id);
     const state = left <= 0 ? "out" : left <= p.lowAt ? "low" : "";
@@ -211,6 +212,7 @@ function renderStock() {
     .filter((p) => stockFilter === "low" ? S.isLow(p) : stockFilter === "out" ? S.isOut(p) : true)
     .filter((p) => !q || p.name.toLowerCase().includes(q));
   $("stockEmpty").hidden = list.length > 0;
+  $("stockEmpty").textContent = q ? "No product matches that search." : !all.length ? "No products yet." : "Nothing here.";
   $("stockList").innerHTML = list.map((p) => {
     const st = S.isOut(p) ? "out" : S.isLow(p) ? "low" : "ok";
     const pct = Math.min(100, Math.round((p.stock / Math.max(p.lowAt * 3, p.packSize, 1)) * 100));

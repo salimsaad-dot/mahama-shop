@@ -11,10 +11,10 @@ export const SHOP = {
 };
 
 export const FIREBASE_CONFIG = {
-  apiKey: "",
-  authDomain: "",
-  projectId: "",
-  appId: "",
+  apiKey: "AIzaSyB3HZK8Q7oRnQuLaGK8TQ6RgTgcVDjsc1A",
+  authDomain: "mahama-shop-d646d.firebaseapp.com",
+  projectId: "mahama-shop-d646d",
+  appId: "1:905376787548:web:73554cc77d072dacc1ca99",
 };
 
 // Reasons for a stock correction (keep in sync with backend/firestore.rules)
